@@ -1,0 +1,816 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+// --- Coach screen palette (mockup) -------------------------------------------------
+const Color _kBackground = Color(0xFF0A0E17);
+const Color _kUserBubble = Color(0xFF1C1F26);
+const Color _kCardBody = Color(0xFF161B22);
+const Color _kAlertHeader = Color(0xFFD66A6A);
+const Color _kStrategyHeader = Color(0xFF3F4354);
+const Color _kMint = Color(0xFF55EFB6);
+const Color _kSubtitleGray = Color(0xFF9CA3AF);
+const Color _kInputFill = Color(0xFF1C1F26);
+const Color _kTrackGray = Color(0xFF2A3444);
+const Color _kProgressRed = Color(0xFFE85D5D);
+const Color _kHighlightRed = Color(0xFFFF8A8A);
+const Color _kStrategyActionBg = Color(0xFF252A33);
+const Color _kFooterMeta = Color(0xFF8B92A0);
+
+/// NODAL AI Coach — financial guidance chat (mockup-aligned).
+class CoachScreen extends StatefulWidget {
+  const CoachScreen({super.key});
+
+  @override
+  State<CoachScreen> createState() => _CoachScreenState();
+}
+
+class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin {
+  /// Demo seed: user + AI block. Append-only messages after this use [_appendController].
+  static const int _seedMessageCount = 2;
+
+  final TextEditingController _messageController = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
+  final ScrollController _scrollController = ScrollController();
+
+  late final AnimationController _entranceController;
+  late final AnimationController _appendController;
+
+  // ==========================================
+  // TODO: BACKEND - Hydrate from API / local persistence; keep in sync with streaming responses.
+  late final List<CoachChatMessage> _messages;
+
+  // ==========================================
+  // TODO: BACKEND - Set true before awaiting LLM API; set false when streaming completes or on error.
+  bool _isAiTyping = false; // ignore: prefer_final_fields
+
+  @override
+  void initState() {
+    super.initState();
+    _messages = [
+      CoachUserMessage(id: 'm0', text: 'Can I afford this ₹2000 watch?'),
+      CoachAiRichMessage(id: 'm1'),
+    ];
+    _entranceController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1000),
+    )..forward();
+    _appendController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+  }
+
+  @override
+  void dispose() {
+    _entranceController.dispose();
+    _appendController.dispose();
+    _messageController.dispose();
+    _inputFocus.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  void _sendMessage() {
+    final text = _messageController.text.trim();
+    if (text.isEmpty) return;
+
+    // ==========================================
+    // TODO: BACKEND - Serialize user message, call AI chat endpoint, handle SSE/streaming response & parse structured cards.
+    setState(() {
+      _messages.add(CoachUserMessage(id: 'u_${DateTime.now().millisecondsSinceEpoch}', text: text));
+      _messageController.clear();
+    });
+
+    // ==========================================
+    // TODO: BACKEND - Toggle typing / loading while waiting for the model (pair with `_isAiTyping` lifecycle above).
+    // _isAiTyping = true; before request; _isAiTyping = false in try/finally after stream ends.
+
+    _scrollToBottom();
+    _appendController.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    final listCount = _messages.length + (_isAiTyping ? 1 : 0);
+
+    return Scaffold(
+      backgroundColor: _kBackground,
+      resizeToAvoidBottomInset: true,
+      appBar: AppBar(
+        backgroundColor: _kBackground,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.menu_rounded, color: Colors.white),
+          onPressed: () {},
+        ),
+        centerTitle: true,
+        title: Text(
+          'NODAL',
+          style: textTheme.titleLarge?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.4,
+                fontSize: 19,
+              ) ??
+              const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.4,
+                fontSize: 19,
+              ),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.account_balance_wallet_outlined, color: Colors.white),
+            onPressed: () {},
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'AI Coach',
+                    style: textTheme.headlineMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontFamily: 'Roboto',
+                        ) ??
+                        const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 28,
+                          fontFamily: 'Roboto',
+                        ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'FINANCIAL GUIDANCE ENGINE',
+                    style: textTheme.labelSmall?.copyWith(
+                          color: _kSubtitleGray,
+                          letterSpacing: 1.6,
+                          fontWeight: FontWeight.w500,
+                          fontSize: 11,
+                          fontFamily: 'Roboto',
+                        ) ??
+                        const TextStyle(
+                          fontSize: 11,
+                          color: _kSubtitleGray,
+                          letterSpacing: 1.6,
+                          fontWeight: FontWeight.w500,
+                          fontFamily: 'Roboto',
+                        ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            Expanded(
+              child: ListView.builder(
+                controller: _scrollController,
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                itemCount: listCount,
+                itemBuilder: (context, index) {
+                  if (_isAiTyping && index == listCount - 1) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 8, bottom: 12),
+                      child: _TypingIndicator(textTheme: textTheme),
+                    );
+                  }
+                  final msg = _messages[index];
+                  final child = _buildMessageTile(context, msg, textTheme);
+                  final isLastMessage = index == _messages.length - 1;
+                  final useAppendAnim =
+                      isLastMessage && msg is CoachUserMessage && index >= _seedMessageCount;
+
+                  if (useAppendAnim) {
+                    return AnimatedBuilder(
+                      animation: _appendController,
+                      builder: (context, _) {
+                        final t = Curves.easeOutCubic.transform(_appendController.value);
+                        return Opacity(
+                          opacity: t,
+                          child: Transform.translate(
+                            offset: Offset(0, 16 * (1 - t)),
+                            child: child,
+                          ),
+                        );
+                      },
+                    );
+                  }
+
+                  return _AnimatedChatRow(
+                    index: index,
+                    totalForStagger: _messages.length,
+                    animation: _entranceController,
+                    child: child,
+                  );
+                },
+              ),
+            ),
+            AnimatedPadding(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 12 + bottomInset),
+              child: _CoachInputBar(
+                controller: _messageController,
+                focusNode: _inputFocus,
+                textTheme: textTheme,
+                onSend: _sendMessage,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMessageTile(BuildContext context, CoachChatMessage msg, TextTheme textTheme) {
+    return switch (msg) {
+      CoachUserMessage(:final text) => Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Container(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.82),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              decoration: BoxDecoration(
+                color: _kUserBubble,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Text(
+                text,
+                style: textTheme.bodyLarge?.copyWith(
+                      color: Colors.white,
+                      height: 1.35,
+                      fontFamily: 'Roboto',
+                    ) ??
+                    const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      height: 1.35,
+                      fontFamily: 'Roboto',
+                    ),
+              ),
+            ),
+          ),
+        ),
+      CoachAiRichMessage() => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: const BoxDecoration(
+                      color: _kMint,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.hub_outlined, color: Colors.black, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'NODAL AI',
+                    style: textTheme.titleSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                          fontSize: 13,
+                          fontFamily: 'Roboto',
+                        ) ??
+                        const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                          fontSize: 13,
+                          fontFamily: 'Roboto',
+                        ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _OverBudgetCard(textTheme: textTheme),
+              const SizedBox(height: 16),
+              _AlternativeStrategyCard(
+                textTheme: textTheme,
+                onSetGoal: () {
+                  // ==========================================
+                  // TODO: BACKEND - POST create-goal or patch user goals; handle errors & optional navigation to Goal tab.
+                },
+              ),
+            ],
+          ),
+        ),
+    };
+  }
+}
+
+// --- Message models (replace with API DTOs later) ----------------------------------
+
+sealed class CoachChatMessage {
+  const CoachChatMessage({required this.id});
+  final String id;
+}
+
+final class CoachUserMessage extends CoachChatMessage {
+  const CoachUserMessage({required super.id, required this.text});
+  final String text;
+}
+
+final class CoachAiRichMessage extends CoachChatMessage {
+  const CoachAiRichMessage({required super.id});
+}
+
+// --- List row entrance animation --------------------------------------------------
+
+class _AnimatedChatRow extends StatelessWidget {
+  const _AnimatedChatRow({
+    required this.index,
+    required this.totalForStagger,
+    required this.animation,
+    required this.child,
+  });
+
+  final int index;
+  final int totalForStagger;
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = totalForStagger < 1 ? 1 : totalForStagger;
+    final start = (index / n).clamp(0.0, 1.0) * 0.55;
+    final end = (start + 0.45).clamp(0.0, 1.0);
+
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, _) {
+        final t = animation.value;
+        var local = ((t - start) / (end - start)).clamp(0.0, 1.0);
+        if (end <= start) local = t;
+        final curved = Curves.easeOutCubic.transform(local);
+        final opacity = curved;
+        final dy = (1 - curved) * 18;
+        return Opacity(
+          opacity: opacity,
+          child: Transform.translate(
+            offset: Offset(0, dy),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+// --- Typing indicator --------------------------------------------------------------
+
+class _TypingIndicator extends StatefulWidget {
+  const _TypingIndicator({required this.textTheme});
+
+  final TextTheme textTheme;
+
+  @override
+  State<_TypingIndicator> createState() => _TypingIndicatorState();
+}
+
+class _TypingIndicatorState extends State<_TypingIndicator> with SingleTickerProviderStateMixin {
+  late final AnimationController _dotController;
+
+  @override
+  void initState() {
+    super.initState();
+    _dotController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _dotController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 28,
+          height: 20,
+          child: AnimatedBuilder(
+            animation: _dotController,
+            builder: (context, _) {
+              final v = _dotController.value;
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: List.generate(3, (i) {
+                  final phase = (v + i * 0.2) % 1.0;
+                  final o = 0.35 + 0.65 * (1 - (phase - 0.5).abs() * 2).clamp(0.0, 1.0);
+                  return Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: _kSubtitleGray.withValues(alpha: o),
+                      shape: BoxShape.circle,
+                    ),
+                  );
+                }),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          'NODAL is thinking…',
+          style: widget.textTheme.labelMedium?.copyWith(
+                color: _kSubtitleGray,
+                fontWeight: FontWeight.w600,
+                fontFamily: 'Roboto',
+              ),
+        ),
+      ],
+    );
+  }
+}
+
+// --- Structured AI cards ---------------------------------------------------------
+
+class _OverBudgetCard extends StatelessWidget {
+  const _OverBudgetCard({required this.textTheme});
+
+  final TextTheme textTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            color: _kAlertHeader,
+            child: Row(
+              children: [
+                const Icon(Icons.warning_amber_rounded, color: Color(0xFF1A1A1A), size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'OVER BUDGET ALERT',
+                    style: textTheme.labelLarge?.copyWith(
+                          color: const Color(0xFF1A1A1A),
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          fontSize: 12,
+                          fontFamily: 'Roboto',
+                        ) ??
+                        const TextStyle(
+                          color: Color(0xFF1A1A1A),
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          fontSize: 12,
+                          fontFamily: 'Roboto',
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            color: _kCardBody,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    style: textTheme.bodyMedium?.copyWith(
+                          color: Colors.white,
+                          height: 1.45,
+                          fontFamily: 'Roboto',
+                        ) ??
+                        const TextStyle(color: Colors.white, height: 1.45, fontFamily: 'Roboto'),
+                    children: const [
+                      TextSpan(text: 'This puts you '),
+                      TextSpan(
+                        text: '₹500',
+                        style: TextStyle(
+                          color: _kHighlightRed,
+                          fontWeight: FontWeight.w800,
+                          fontFamily: 'Roboto',
+                        ),
+                      ),
+                      TextSpan(text: ' over your monthly entertainment limit.'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final trackWidth = constraints.maxWidth;
+                    return SizedBox(
+                      height: 8,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            decoration: BoxDecoration(
+                              color: _kTrackGray,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(begin: 0, end: 1.25),
+                            duration: const Duration(milliseconds: 1400),
+                            curve: Curves.easeOutCubic,
+                            builder: (context, value, _) {
+                              final w = trackWidth * value;
+                              return Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  width: w,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: _kProgressRed,
+                                    borderRadius: BorderRadius.circular(4),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: _kProgressRed.withValues(alpha: 0.35),
+                                        blurRadius: 8,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'CURRENT: ₹2,500',
+                      style: textTheme.labelSmall?.copyWith(
+                            color: _kFooterMeta,
+                            letterSpacing: 0.5,
+                            fontSize: 11,
+                            fontFamily: 'Roboto',
+                          ),
+                    ),
+                    Text(
+                      'LIMIT: ₹2,000',
+                      style: textTheme.labelSmall?.copyWith(
+                            color: _kFooterMeta,
+                            letterSpacing: 0.5,
+                            fontSize: 11,
+                            fontFamily: 'Roboto',
+                          ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AlternativeStrategyCard extends StatelessWidget {
+  const _AlternativeStrategyCard({
+    required this.textTheme,
+    required this.onSetGoal,
+  });
+
+  final TextTheme textTheme;
+  final VoidCallback onSetGoal;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            color: _kStrategyHeader,
+            child: Row(
+              children: [
+                Icon(Icons.lightbulb_outline_rounded, color: Colors.white.withValues(alpha: 0.95), size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'ALTERNATIVE STRATEGY',
+                    style: textTheme.labelLarge?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          fontSize: 12,
+                          fontFamily: 'Roboto',
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            color: _kCardBody,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    style: textTheme.bodyMedium?.copyWith(
+                          color: Colors.white,
+                          height: 1.45,
+                          fontFamily: 'Roboto',
+                        ) ??
+                        const TextStyle(color: Colors.white, height: 1.45, fontFamily: 'Roboto'),
+                    children: const [
+                      TextSpan(text: 'Save '),
+                      TextSpan(
+                        text: '₹500/week',
+                        style: TextStyle(
+                          color: _kMint,
+                          fontWeight: FontWeight.w800,
+                          fontFamily: 'Roboto',
+                        ),
+                      ),
+                      TextSpan(text: ' to buy this next month without breaking your budget.'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Material(
+                  color: _kStrategyActionBg,
+                  borderRadius: BorderRadius.circular(10),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onSetGoal,
+                    splashColor: _kMint.withValues(alpha: 0.12),
+                    highlightColor: Colors.white.withValues(alpha: 0.06),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              "Set 'Watch' Goal",
+                              style: textTheme.titleSmall?.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontFamily: 'Roboto',
+                                  ),
+                            ),
+                          ),
+                          Icon(Icons.arrow_forward_rounded, color: Colors.white.withValues(alpha: 0.95), size: 22),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// --- Composer --------------------------------------------------------------------
+
+class _CoachInputBar extends StatefulWidget {
+  const _CoachInputBar({
+    required this.controller,
+    required this.focusNode,
+    required this.textTheme,
+    required this.onSend,
+  });
+
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final TextTheme textTheme;
+  final VoidCallback onSend;
+
+  @override
+  State<_CoachInputBar> createState() => _CoachInputBarState();
+}
+
+class _CoachInputBarState extends State<_CoachInputBar> {
+  bool _sendPressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.focusNode,
+      builder: (context, _) {
+        final focused = widget.focusNode.hasFocus;
+        return Container(
+          decoration: BoxDecoration(
+            color: _kInputFill,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: focused ? _kMint.withValues(alpha: 0.45) : Colors.white.withValues(alpha: 0.08),
+              width: focused ? 1.5 : 1,
+            ),
+          ),
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: widget.controller,
+                  focusNode: widget.focusNode,
+                  keyboardType: TextInputType.text,
+                  textInputAction: TextInputAction.send,
+                  textCapitalization: TextCapitalization.sentences,
+                  style: widget.textTheme.bodyLarge?.copyWith(color: Colors.white, fontFamily: 'Roboto') ??
+                      const TextStyle(color: Colors.white, fontSize: 16, fontFamily: 'Roboto'),
+                  decoration: InputDecoration(
+                    hintText: 'Ask NODAL...',
+                    hintStyle: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.38),
+                      fontSize: 15,
+                      fontFamily: 'Roboto',
+                    ),
+                    border: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => widget.onSend(),
+                ),
+              ),
+              const SizedBox(width: 6),
+              AnimatedScale(
+                scale: _sendPressed ? 0.92 : 1,
+                duration: const Duration(milliseconds: 90),
+                curve: Curves.easeOut,
+                child: Material(
+                  color: _kMint,
+                  borderRadius: BorderRadius.circular(10),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      widget.onSend();
+                    },
+                    onTapDown: (_) => setState(() => _sendPressed = true),
+                    onTapCancel: () => setState(() => _sendPressed = false),
+                    onTapUp: (_) => setState(() => _sendPressed = false),
+                    splashColor: Colors.black.withValues(alpha: 0.12),
+                    highlightColor: Colors.black.withValues(alpha: 0.08),
+                    child: const SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Icon(Icons.send_rounded, color: Colors.black, size: 22),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
