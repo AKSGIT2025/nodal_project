@@ -1,7 +1,9 @@
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../models/coach_ai_response.dart';
 import '../providers/user_provider.dart';
 import '../services/coach_ai_service.dart';
 import '../widgets/app_shell_scope.dart';
@@ -20,6 +22,13 @@ const Color _kProgressRed = Color(0xFFE85D5D);
 const Color _kHighlightRed = Color(0xFFFF8A8A);
 const Color _kStrategyActionBg = Color(0xFF252A33);
 const Color _kFooterMeta = Color(0xFF8B92A0);
+
+/// Neon pie slices (green, purple, blue) — matches NODAL dark UI accent style.
+const List<Color> _kChartNeon = [
+  Color(0xFF39FF14),
+  Color(0xFFC44DFF),
+  Color(0xFF00D4FF),
+];
 
 /// NODAL AI Coach — financial guidance chat (mockup-aligned).
 class CoachScreen extends StatefulWidget {
@@ -74,7 +83,7 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
       _messages.add(
         const CoachAiTextMessage(
           id: 'm_welcome',
-          text:
+          reply:
               'Welcome to NODAL Coach. I see your setup budget and transactions — ask me anything about spending.',
         ),
       );
@@ -125,7 +134,7 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
     // ==========================================
     // TODO: BACKEND - SSE/streaming: append tokens; parse structured cards from payload.
     // ==========================================
-    final reply = await _coachAiService.getAIResponse(
+    final ai = await _coachAiService.getAIResponse(
       userMessage: text,
       remainingBudget: user.remainingSpend,
       lastThreeTransactions: user.lastThreeTransactions,
@@ -137,7 +146,9 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
       _messages.add(
         CoachAiTextMessage(
           id: 'ai_${DateTime.now().millisecondsSinceEpoch}',
-          text: reply,
+          reply: ai.reply,
+          report: ai.report,
+          chartData: ai.chartData,
         ),
       );
     });
@@ -153,7 +164,7 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
       _messages.add(
         CoachAiTextMessage(
           id: 'bw_${DateTime.now().millisecondsSinceEpoch}',
-          text: w,
+          reply: w,
         ),
       );
     });
@@ -392,7 +403,7 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
             ],
           ),
         ),
-      CoachAiTextMessage(:final text) => Padding(
+      CoachAiTextMessage(:final reply, :final report, :final chartData) => Padding(
           padding: const EdgeInsets.only(bottom: 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -437,7 +448,7 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Text(
-                  text,
+                  reply,
                   style: textTheme.bodyLarge?.copyWith(
                         color: Colors.white,
                         height: 1.35,
@@ -451,6 +462,49 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
                       ),
                 ),
               ),
+              if (report != null && report.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(12, 12, 14, 12),
+                  decoration: BoxDecoration(
+                    color: _kStrategyActionBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.lightbulb_outline_rounded,
+                        size: 18,
+                        color: _kSubtitleGray.withValues(alpha: 0.95),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          report,
+                          style: textTheme.bodyMedium?.copyWith(
+                                color: _kSubtitleGray,
+                                height: 1.4,
+                                fontFamily: 'Roboto',
+                              ) ??
+                              const TextStyle(
+                                color: _kSubtitleGray,
+                                fontSize: 14,
+                                height: 1.4,
+                                fontFamily: 'Roboto',
+                              ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (chartData.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                _CoachAiPieCard(textTheme: textTheme, data: chartData),
+              ],
             ],
           ),
         ),
@@ -475,8 +529,16 @@ final class CoachAiRichMessage extends CoachChatMessage {
 }
 
 final class CoachAiTextMessage extends CoachChatMessage {
-  const CoachAiTextMessage({required super.id, required this.text});
-  final String text;
+  const CoachAiTextMessage({
+    required super.id,
+    required this.reply,
+    this.report,
+    this.chartData = const [],
+  });
+
+  final String reply;
+  final String? report;
+  final List<CoachChartDataPoint> chartData;
 }
 
 // --- List row entrance animation --------------------------------------------------
@@ -839,6 +901,109 @@ class _AlternativeStrategyCard extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CoachAiPieCard extends StatelessWidget {
+  const _CoachAiPieCard({required this.textTheme, required this.data});
+
+  final TextTheme textTheme;
+  final List<CoachChartDataPoint> data;
+
+  @override
+  Widget build(BuildContext context) {
+    final sum = data.fold<double>(0, (a, b) => a + b.value);
+    final useValues = sum > 0;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+      decoration: BoxDecoration(
+        color: _kCardBody,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 200,
+            child: PieChart(
+              PieChartData(
+                sectionsSpace: 2,
+                centerSpaceRadius: 40,
+                sections: List.generate(data.length, (i) {
+                  final p = data[i];
+                  final sliceValue = useValues ? p.value : 1.0;
+                  final pct = useValues ? (p.value / sum * 100) : (100.0 / data.length);
+                  final color = _kChartNeon[i % _kChartNeon.length];
+                  return PieChartSectionData(
+                    color: color,
+                    value: sliceValue,
+                    title: '${pct.round()}%',
+                    radius: 56,
+                    titleStyle: textTheme.labelSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                          fontFamily: 'Roboto',
+                          shadows: [
+                            Shadow(color: color.withValues(alpha: 0.9), blurRadius: 8),
+                          ],
+                        ) ??
+                        TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                          fontFamily: 'Roboto',
+                          shadows: [
+                            Shadow(color: color.withValues(alpha: 0.9), blurRadius: 8),
+                          ],
+                        ),
+                  );
+                }),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 14,
+            runSpacing: 8,
+            children: List.generate(data.length, (i) {
+              final p = data[i];
+              final color = _kChartNeon[i % _kChartNeon.length];
+              final labelVal = p.value == p.value.roundToDouble()
+                  ? p.value.toInt().toString()
+                  : p.value.toStringAsFixed(1);
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(color: color.withValues(alpha: 0.5), blurRadius: 6),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${p.category} · $labelVal',
+                    style: textTheme.labelMedium?.copyWith(
+                          color: _kSubtitleGray,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: 'Roboto',
+                        ),
+                  ),
+                ],
+              );
+            }),
           ),
         ],
       ),
