@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../providers/auth_provider.dart';
-import '../routes/app_routes.dart';
+import '../providers/user_provider.dart';
 import '../theme/nodal_dashboard_colors.dart';
+import '../widgets/app_shell_scope.dart';
 
 /// NODAL Profile — [CustomScrollView] body only. Bottom navigation is fixed on
 /// [MainShell]'s [Scaffold] (single bottom bar for the whole app).
@@ -16,12 +16,10 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen>
     with TickerProviderStateMixin {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   late final AnimationController _pageAnim;
 
   static const _bg = Color(0xFF0A0E17);
   static const _mint = Color(0xFF55EFB6);
-  static const _card = Color(0xFF161B22);
 
   static const _quote =
       'Knowledge is the only asset that compounds forever. Keep learning, Akshat.';
@@ -138,52 +136,12 @@ class _ProfileScreenState extends State<ProfileScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: _bg,
-      drawer: Drawer(
-        backgroundColor: _card,
-        child: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const DrawerHeader(
-                decoration: BoxDecoration(color: _bg),
-                child: Text(
-                  'NODAL',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.2,
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.settings_outlined, color: _mint),
-                title: const Text('Settings', style: TextStyle(color: Colors.white)),
-                onTap: () {
-                  Navigator.pop(context);
-                  Navigator.of(context).pushNamed(AppRoutes.settings);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.logout_rounded, color: Colors.white54),
-                title: const Text('Sign out', style: TextStyle(color: Colors.white70)),
-                onTap: () {
-                  Navigator.pop(context);
-                  context.read<AuthProvider>().logout();
-                  Navigator.of(context).pushNamedAndRemoveUntil(
-                    AppRoutes.login,
-                    (_) => false,
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ),
-      body: CustomScrollView(
+    final showStudentWelfare =
+        context.watch<UserProvider>().lifeStage == 'College Student';
+
+    return ColoredBox(
+      color: _bg,
+      child: CustomScrollView(
         physics: const BouncingScrollPhysics(
           parent: AlwaysScrollableScrollPhysics(),
         ),
@@ -196,7 +154,7 @@ class _ProfileScreenState extends State<ProfileScreen>
             surfaceTintColor: Colors.transparent,
             leading: IconButton(
               icon: const Icon(Icons.menu_rounded, color: _mint),
-              onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+              onPressed: () => AppShellScope.of(context).openDrawer(),
             ),
             centerTitle: true,
             title: const Text(
@@ -299,27 +257,29 @@ class _ProfileScreenState extends State<ProfileScreen>
                     ],
                   ),
                 ),
-                const SizedBox(height: 28),
-                _sectionReveal(
-                  start: 0.22,
-                  end: 0.46,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'STUDENT WELFARE',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.0,
+                if (showStudentWelfare) ...[
+                  const SizedBox(height: 28),
+                  _sectionReveal(
+                    start: 0.22,
+                    end: 0.46,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'STUDENT WELFARE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.0,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      const _StudentWelfareCard(),
-                    ],
+                        const SizedBox(height: 12),
+                        const _StudentWelfareCard(),
+                      ],
+                    ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 28),
                 _sectionReveal(
                   start: 0.34,

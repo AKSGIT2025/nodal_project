@@ -3,10 +3,37 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/goal_model.dart';
 import '../theme/nodal_dashboard_colors.dart';
+import '../widgets/app_shell_scope.dart';
 import '../widgets/nodal_bottom_navigation_bar.dart';
 
 const Color _kMatteBlack = Color(0xFF05070C);
+const Color _kSheetBg = Color(0xFF0A0E17);
+const Color _kFieldBg = Color(0xFF161B22);
+
+Future<void> showAddGoalModal(
+  BuildContext context, {
+  required void Function(GoalModel) onGoalAdded,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) {
+      return FractionallySizedBox(
+        heightFactor: 0.92,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: _kSheetBg,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: _AddGoalSheet(onGoalAdded: onGoalAdded),
+        ),
+      );
+    },
+  );
+}
 
 /// NODAL Goals — scrollable goal cards with nav + FAB on this tab’s [Scaffold].
 class GoalScreen extends StatefulWidget {
@@ -20,17 +47,17 @@ class GoalScreen extends StatefulWidget {
   final ValueChanged<int> onTabSelected;
 
   @override
-  State<GoalScreen> createState() => _GoalScreenState();
+  State<GoalScreen> createState() => GoalScreenState();
 }
 
-class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
+class GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
   late final AnimationController _bgShiftController;
   late final AnimationController _pageEnterController;
   late final AnimationController _fabGlowController;
 
   // ==========================================
   // TODO: BACKEND - Replace seed list with data from API / local repository; sync on pull-to-refresh.
-  late List<_GoalViewModel> _goals;
+  late List<GoalModel> _activeGoals;
 
   // ==========================================
   // TODO: BACKEND - Set true before fetch; false in finally — drives shimmer / progress overlay.
@@ -39,7 +66,7 @@ class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _goals = List<_GoalViewModel>.from(_GoalScreenState._seedGoals);
+    _activeGoals = List<GoalModel>.from(GoalScreenState._seedGoals);
 
     // ==========================================
     // TODO: BACKEND - Trigger initial GET /goals (or equivalent); assign `_goals` and clear `_loadingGoals` when done.
@@ -63,16 +90,26 @@ class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
     });
   }
 
-  static const List<_GoalViewModel> _seedGoals = [
-    _GoalViewModel(
+  static final List<GoalModel> _seedGoals = [
+    GoalModel(
       id: 'g_watch',
-      kind: _GoalKind.newWatch,
+      name: 'New Watch',
+      itemDescription: '',
+      targetAmount: 2308,
+      savedAmount: 1500,
+      targetDate: DateTime(2026, 5, 2),
+      layout: GoalCardLayout.newWatch,
     ),
     // ==========================================
-    // TODO: BACKEND - Map server fields → amount, targetDateLabel, progress, readiness, confidence (see [_GoalViewModel]).
-    _GoalViewModel(
+    // TODO: BACKEND - Map server fields → amounts, dates, layout / card variant.
+    GoalModel(
       id: 'g_fund',
-      kind: _GoalKind.emergencyFund,
+      name: 'Emergency Fund',
+      itemDescription: '',
+      targetAmount: 100000,
+      savedAmount: 90000,
+      targetDate: DateTime(2026, 7, 1),
+      layout: GoalCardLayout.emergencyFund,
     ),
   ];
 
@@ -85,12 +122,87 @@ class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
   }
 
   void _onFabPressed() {
-    // ==========================================
-    // TODO: BACKEND - Present create-goal sheet / route; POST new goal on submit and append to `_goals`.
     HapticFeedback.mediumImpact();
+    openAddGoalModal();
   }
 
-  void _onGoalCardTap(_GoalViewModel goal) {
+  /// Called from shell drawer / shortcuts.
+  void openAddGoalModal() {
+    showAddGoalModal(
+      context,
+      onGoalAdded: (GoalModel model) {
+        setState(() => _activeGoals.insert(0, model));
+      },
+    );
+  }
+
+  void removeGoal(String id) {
+    setState(() => _activeGoals.removeWhere((g) => g.id == id));
+  }
+
+  double _snackBarBottomMargin(BuildContext context) {
+    final pad = MediaQuery.paddingOf(context).bottom;
+    return pad + kBottomNavigationBarHeight + 12;
+  }
+
+  Future<void> _showRemoveGoalDialog(GoalModel goal) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: NodalDashboardColors.card,
+        title: const Text(
+          'Remove goal?',
+          style: TextStyle(color: Colors.white),
+        ),
+        content: Text(
+          'Remove "${goal.name}" from your goals?',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final i = _activeGoals.indexWhere((g) => g.id == goal.id);
+    if (i < 0) return;
+    final removed = _activeGoals[i];
+    setState(() => _activeGoals.removeAt(i));
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Removed "${removed.name}"'),
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(16, 0, 16, _snackBarBottomMargin(context)),
+        action: SnackBarAction(
+          label: 'Undo',
+          textColor: NodalDashboardColors.mint,
+          onPressed: () {
+            if (!mounted) return;
+            setState(() {
+              final at = i.clamp(0, _activeGoals.length);
+              _activeGoals.insert(at, removed);
+            });
+          },
+        ),
+      ),
+    );
+  }
+
+  void clearAllGoals() {
+    setState(() => _activeGoals.clear());
+  }
+
+  void _onGoalCardTap(GoalModel goal) {
     // ==========================================
     // TODO: BACKEND - Open detail or edit goal; sync mutations via PATCH/PUT; refresh from server on pop.
     HapticFeedback.lightImpact();
@@ -110,7 +222,7 @@ class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
         leading: _GoalHeaderIconButton(
           icon: Icons.menu_rounded,
           color: NodalDashboardColors.mint,
-          onPressed: () {},
+          onPressed: () => AppShellScope.of(context).openDrawer(),
         ),
         centerTitle: true,
         title: Text(
@@ -194,8 +306,13 @@ class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
                   SliverList(
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
-                        final goal = _goals[index];
+                        final goal = _activeGoals[index];
                         final step = index + 1;
+                        void onRemoveLongPress() {
+                          HapticFeedback.mediumImpact();
+                          _showRemoveGoalDialog(goal);
+                        }
+
                         return _staggered(
                           step: step,
                           child: Padding(
@@ -205,20 +322,27 @@ class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
                               16,
                               0,
                             ),
-                            child: switch (goal.kind) {
-                              _GoalKind.newWatch => _NewWatchGoalCard(
+                            child: switch (goal.layout) {
+                              GoalCardLayout.newWatch => _NewWatchGoalCard(
                                   goal: goal,
                                   onTap: () => _onGoalCardTap(goal),
+                                  onLongPress: onRemoveLongPress,
                                 ),
-                              _GoalKind.emergencyFund => _EmergencyFundGoalCard(
+                              GoalCardLayout.emergencyFund => _EmergencyFundGoalCard(
                                   goal: goal,
                                   onTap: () => _onGoalCardTap(goal),
+                                  onLongPress: onRemoveLongPress,
+                                ),
+                              GoalCardLayout.standard => _StandardGoalCard(
+                                  goal: goal,
+                                  onTap: () => _onGoalCardTap(goal),
+                                  onLongPress: onRemoveLongPress,
                                 ),
                             },
                           ),
                         );
                       },
-                      childCount: _goals.length,
+                      childCount: _activeGoals.length,
                     ),
                   ),
                   const SliverToBoxAdapter(child: SizedBox(height: 108)),
@@ -258,18 +382,33 @@ class _GoalScreenState extends State<GoalScreen> with TickerProviderStateMixin {
   }
 }
 
-// --- Models -----------------------------------------------------------------
+String _formatGoalMonthDay(DateTime d) {
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  return '${d.day} ${months[d.month - 1]}';
+}
 
-enum _GoalKind { newWatch, emergencyFund }
-
-class _GoalViewModel {
-  const _GoalViewModel({
-    required this.id,
-    required this.kind,
-  });
-
-  final String id;
-  final _GoalKind kind;
+String _formatInrInt(double amount) {
+  var n = amount.round();
+  final neg = n < 0;
+  n = n.abs();
+  final digits = n.toString();
+  if (digits.length <= 3) {
+    return '${neg ? '-' : ''}₹$digits';
+  }
+  final last3 = digits.substring(digits.length - 3);
+  var head = digits.substring(0, digits.length - 3);
+  final segments = <String>[last3];
+  while (head.length > 2) {
+    segments.insert(0, head.substring(head.length - 2));
+    head = head.substring(0, head.length - 2);
+  }
+  if (head.isNotEmpty) {
+    segments.insert(0, head);
+  }
+  return '${neg ? '-' : ''}₹${segments.join(',')}';
 }
 
 // --- App bar pieces (match Home) --------------------------------------------
@@ -364,11 +503,13 @@ class _GoalPressableSurface extends StatefulWidget {
   const _GoalPressableSurface({
     required this.borderRadius,
     required this.onTap,
+    this.onLongPress,
     required this.child,
   });
 
   final BorderRadius borderRadius;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final Widget child;
 
   @override
@@ -390,6 +531,7 @@ class _GoalPressableSurfaceState extends State<_GoalPressableSurface> {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
           onTapDown: (_) => setState(() => _down = true),
           onTapUp: (_) => setState(() => _down = false),
           onTapCancel: () => setState(() => _down = false),
@@ -409,10 +551,12 @@ class _NewWatchGoalCard extends StatelessWidget {
   const _NewWatchGoalCard({
     required this.goal,
     required this.onTap,
+    this.onLongPress,
   });
 
-  final _GoalViewModel goal;
+  final GoalModel goal;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   static const _cardRadius = 20.0;
 
@@ -424,6 +568,7 @@ class _NewWatchGoalCard extends StatelessWidget {
     return _GoalPressableSurface(
       borderRadius: borderR,
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         key: ValueKey(goal.id),
         decoration: BoxDecoration(
@@ -451,7 +596,7 @@ class _NewWatchGoalCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'New Watch',
+                          goal.name,
                           style: textTheme.titleMedium?.copyWith(
                                 color: NodalDashboardColors.mint,
                                 fontWeight: FontWeight.w800,
@@ -499,7 +644,7 @@ class _NewWatchGoalCard extends StatelessWidget {
                         ),
                   ),
                   TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0, end: 65),
+                    tween: Tween<double>(begin: 0, end: goal.progressPercent.toDouble()),
                     duration: const Duration(milliseconds: 1100),
                     curve: Curves.easeOutCubic,
                     builder: (context, v, _) {
@@ -516,7 +661,7 @@ class _NewWatchGoalCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               TweenAnimationBuilder<double>(
-                tween: Tween<double>(begin: 0, end: 0.65),
+                tween: Tween<double>(begin: 0, end: goal.progressFraction),
                 duration: const Duration(milliseconds: 1100),
                 curve: Curves.easeOutCubic,
                 builder: (context, frac, _) {
@@ -561,7 +706,7 @@ class _NewWatchGoalCard extends StatelessWidget {
                         // ==========================================
                         // TODO: BACKEND - Bind saved principal from `goal` / ledger (replace IntTween end 1500).
                         TweenAnimationBuilder<int>(
-                          tween: IntTween(begin: 0, end: 1500),
+                          tween: IntTween(begin: 0, end: goal.savedAmount.round()),
                           duration: const Duration(milliseconds: 1200),
                           curve: Curves.easeOutCubic,
                           builder: (context, v, _) {
@@ -593,7 +738,7 @@ class _NewWatchGoalCard extends StatelessWidget {
                         // ==========================================
                         // TODO: BACKEND - Bind target date from `goal` / API (e.g. formatted locale string).
                         Text(
-                          '2 May',
+                          _formatGoalMonthDay(goal.targetDate),
                           style: textTheme.titleLarge?.copyWith(
                                 color: NodalDashboardColors.mint,
                                 fontWeight: FontWeight.w800,
@@ -672,16 +817,18 @@ class _NewWatchGoalCard extends StatelessWidget {
   }
 }
 
-// --- Emergency Fund card -----------------------------------------------------
+// --- User-created (standard) goal card ---------------------------------------
 
-class _EmergencyFundGoalCard extends StatelessWidget {
-  const _EmergencyFundGoalCard({
+class _StandardGoalCard extends StatelessWidget {
+  const _StandardGoalCard({
     required this.goal,
     required this.onTap,
+    this.onLongPress,
   });
 
-  final _GoalViewModel goal;
+  final GoalModel goal;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   static const _cardRadius = 20.0;
 
@@ -693,6 +840,7 @@ class _EmergencyFundGoalCard extends StatelessWidget {
     return _GoalPressableSurface(
       borderRadius: borderR,
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Container(
         key: ValueKey(goal.id),
         decoration: BoxDecoration(
@@ -720,7 +868,199 @@ class _EmergencyFundGoalCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Emergency Fund',
+                          goal.name,
+                          style: textTheme.titleMedium?.copyWith(
+                                color: NodalDashboardColors.mint,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 18,
+                              ),
+                        ),
+                        if (goal.itemDescription.trim().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            goal.itemDescription,
+                            style: textTheme.bodySmall?.copyWith(
+                                  color: NodalDashboardColors.labelGray,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: NodalDashboardColors.mint.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.flag_rounded,
+                      color: NodalDashboardColors.mint,
+                      size: 22,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Progress',
+                    style: textTheme.labelMedium?.copyWith(
+                          color: NodalDashboardColors.labelGray,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                  Text(
+                    '${goal.progressPercent}%',
+                    style: textTheme.titleSmall?.copyWith(
+                          color: NodalDashboardColors.mint,
+                          fontWeight: FontWeight.w800,
+                        ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  height: 10,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: Colors.black.withValues(alpha: 0.35)),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: goal.progressFraction.clamp(0.0, 1.0),
+                          alignment: Alignment.centerLeft,
+                          child: const ColoredBox(color: NodalDashboardColors.mint),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'SAVED',
+                          style: textTheme.labelSmall?.copyWith(
+                                color: NodalDashboardColors.labelGray,
+                                letterSpacing: 0.8,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _formatInrInt(goal.savedAmount),
+                          style: textTheme.titleLarge?.copyWith(
+                                color: NodalDashboardColors.mint,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          'TARGET',
+                          style: textTheme.labelSmall?.copyWith(
+                                color: NodalDashboardColors.labelGray,
+                                letterSpacing: 0.8,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _formatInrInt(goal.targetAmount),
+                          style: textTheme.titleLarge?.copyWith(
+                                color: NodalDashboardColors.mint,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _formatGoalMonthDay(goal.targetDate),
+                          style: textTheme.bodySmall?.copyWith(
+                                color: NodalDashboardColors.labelGray,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// --- Emergency Fund card -----------------------------------------------------
+
+class _EmergencyFundGoalCard extends StatelessWidget {
+  const _EmergencyFundGoalCard({
+    required this.goal,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  final GoalModel goal;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  static const _cardRadius = 20.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    const borderR = BorderRadius.all(Radius.circular(_cardRadius));
+
+    return _GoalPressableSurface(
+      borderRadius: borderR,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
+        key: ValueKey(goal.id),
+        decoration: BoxDecoration(
+          color: NodalDashboardColors.card,
+          borderRadius: borderR,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.35),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          goal.name,
                           style: textTheme.titleMedium?.copyWith(
                                 color: NodalDashboardColors.mint,
                                 fontWeight: FontWeight.w800,
@@ -773,7 +1113,7 @@ class _EmergencyFundGoalCard extends StatelessWidget {
                         ),
                   ),
                   TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0, end: 90),
+                    tween: Tween<double>(begin: 0, end: goal.progressPercent.toDouble()),
                     duration: const Duration(milliseconds: 1100),
                     curve: Curves.easeOutCubic,
                     builder: (context, v, _) {
@@ -792,7 +1132,7 @@ class _EmergencyFundGoalCard extends StatelessWidget {
               LayoutBuilder(
                 builder: (context, constraints) {
                   return TweenAnimationBuilder<double>(
-                    tween: Tween<double>(begin: 0, end: 0.9),
+                    tween: Tween<double>(begin: 0, end: goal.progressFraction),
                     duration: const Duration(milliseconds: 1100),
                     curve: Curves.easeOutCubic,
                     builder: (context, frac, _) {
@@ -855,7 +1195,10 @@ class _EmergencyFundGoalCard extends StatelessWidget {
                     // ==========================================
                     // TODO: BACKEND - Map analyst model confidence to this score (replace 9.4 tween).
                     TweenAnimationBuilder<double>(
-                      tween: Tween<double>(begin: 0, end: 9.4),
+                      tween: Tween<double>(
+                        begin: 0,
+                        end: (5.0 + 5.0 * goal.progressFraction).clamp(0.0, 9.9),
+                      ),
                       duration: const Duration(milliseconds: 1300),
                       curve: Curves.easeOutCubic,
                       builder: (context, v, _) {
@@ -871,24 +1214,30 @@ class _EmergencyFundGoalCard extends StatelessWidget {
                       },
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      children: List.generate(5, (i) {
-                        final filled = i < 4;
-                        return Expanded(
-                          child: Padding(
-                            padding: EdgeInsets.only(right: i < 4 ? 6 : 0),
-                            child: Container(
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: filled
-                                    ? NodalDashboardColors.mint
-                                    : NodalDashboardColors.labelGray.withValues(alpha: 0.35),
-                                borderRadius: BorderRadius.circular(3),
+                    Builder(
+                      builder: (context) {
+                        final filledCount =
+                            (goal.progressPercent * 5 / 100).floor().clamp(0, 5);
+                        return Row(
+                          children: List.generate(5, (i) {
+                            final filled = i < filledCount;
+                            return Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(right: i < 4 ? 6 : 0),
+                                child: Container(
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: filled
+                                        ? NodalDashboardColors.mint
+                                        : NodalDashboardColors.labelGray.withValues(alpha: 0.35),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
+                            );
+                          }),
                         );
-                      }),
+                      },
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -901,6 +1250,551 @@ class _EmergencyFundGoalCard extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// --- Add Goal modal ----------------------------------------------------------
+
+class _AddGoalSheet extends StatefulWidget {
+  const _AddGoalSheet({required this.onGoalAdded});
+
+  final void Function(GoalModel) onGoalAdded;
+
+  @override
+  State<_AddGoalSheet> createState() => _AddGoalSheetState();
+}
+
+class _AddGoalSheetState extends State<_AddGoalSheet> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _itemController;
+  late final TextEditingController _priceController;
+  late DateTime _targetDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController();
+    _itemController = TextEditingController();
+    _priceController = TextEditingController(text: '0.00');
+    final n = DateTime.now();
+    _targetDate = DateTime(n.year, n.month + 6, n.day);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _itemController.dispose();
+    _priceController.dispose();
+    super.dispose();
+  }
+
+  void _applySuggestion(String name, double targetRupee) {
+    setState(() {
+      _nameController.text = name;
+      _priceController.text = _formatPriceInput(targetRupee);
+    });
+  }
+
+  static String _formatPriceInput(double v) {
+    if (v == v.roundToDouble()) {
+      return v.round().toString();
+    }
+    return v.toStringAsFixed(2);
+  }
+
+  void _createGoal() {
+    final name = _nameController.text.trim();
+    final priceRaw = _priceController.text.trim();
+    if (name.isEmpty || priceRaw.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a goal name and target price.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final price = double.tryParse(priceRaw.replaceAll(',', '')) ?? 0.0;
+    if (price <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid target price greater than zero.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    final now = DateTime.now();
+    final model = GoalModel(
+      id: now.microsecondsSinceEpoch.toString(),
+      name: name,
+      itemDescription: _itemController.text.trim(),
+      targetAmount: price,
+      savedAmount: 0,
+      targetDate: _targetDate,
+      layout: GoalCardLayout.standard,
+    );
+    // ==========================================
+    // TODO: BACKEND - Save new goal to database
+    // ==========================================
+    widget.onGoalAdded(model);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final premiumPillColor = const Color(0xFF4FD1C5).withValues(alpha: 0.2);
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 10,
+            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.arrow_back_rounded, color: NodalDashboardColors.mint),
+                  ),
+                  const Expanded(
+                    child: Text(
+                      'New Goal',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: NodalDashboardColors.mint,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 22,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 48),
+                ],
+              ),
+              const SizedBox(height: 20),
+              _ModalLabeledField(
+                label: 'GOAL NAME',
+                hint: 'e.g. Dream Escape',
+                controller: _nameController,
+              ),
+              const SizedBox(height: 14),
+              _ModalLabeledField(
+                label: 'GOAL ITEM (OPTIONAL)',
+                hint: 'Specific model or place',
+                controller: _itemController,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'TARGET PRICE',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.9,
+                  fontSize: 11,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _kFieldBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                ),
+                child: Row(
+                  children: [
+                    const Text(
+                      '₹',
+                      style: TextStyle(
+                        color: NodalDashboardColors.mint,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _priceController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 18,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: '0.00',
+                          hintStyle: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.35),
+                          ),
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                        cursorColor: NodalDashboardColors.mint,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'TARGET DATE',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.9,
+                  fontSize: 11,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: _kFieldBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.calendar_today_rounded, color: NodalDashboardColors.mint.withValues(alpha: 0.9), size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        _formatGoalMonthDay(_targetDate),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: _targetDate,
+                          firstDate: DateTime.now(),
+                          lastDate: DateTime.now().add(const Duration(days: 365 * 12)),
+                          builder: (context, child) {
+                            return Theme(
+                              data: Theme.of(context).copyWith(
+                                colorScheme: const ColorScheme.dark(
+                                  primary: NodalDashboardColors.mint,
+                                  onPrimary: Color(0xFF0A0E17),
+                                  surface: Color(0xFF161B22),
+                                  onSurface: Colors.white,
+                                ),
+                                dialogTheme: const DialogThemeData(
+                                  backgroundColor: Color(0xFF0A0E17),
+                                ),
+                              ),
+                              child: child!,
+                            );
+                          },
+                        );
+                        if (picked != null) {
+                          setState(() => _targetDate = picked);
+                        }
+                      },
+                      style: TextButton.styleFrom(
+                        foregroundColor: NodalDashboardColors.mint,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text(
+                        'Set target date',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0xFF4FD1C5).withValues(alpha: 0.08),
+                      _kFieldBg,
+                    ],
+                  ),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.auto_awesome, color: NodalDashboardColors.mint, size: 22),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text(
+                              'AI Suggestions',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: premiumPillColor,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'PREMIUM INSIGHT',
+                              style: TextStyle(
+                                color: Color(0xFF4FD1C5),
+                                fontWeight: FontWeight.w800,
+                                fontSize: 9,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Based on your spending patterns and long-term trajectory, NODAL suggests these optimal targets.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.58),
+                          height: 1.4,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      // ==========================================
+                      // TODO: AI - Fetch dynamic goal suggestions from LLM
+                      // ==========================================
+                      _AISuggestionTile(
+                        icon: Icons.diamond_outlined,
+                        title: 'Emergency Fund',
+                        subtitle: 'About ${_formatInrInt(1000)} from your budget',
+                        onTap: () => _applySuggestion('Emergency Fund', 1000),
+                      ),
+                      const SizedBox(height: 10),
+                      _AISuggestionTile(
+                        icon: Icons.laptop_mac_rounded,
+                        title: 'New Laptop',
+                        subtitle: 'Recommended: ${_formatInrInt(80000)}',
+                        onTap: () => _applySuggestion('New Laptop', 80000),
+                      ),
+                      const SizedBox(height: 10),
+                      _AISuggestionTile(
+                        icon: Icons.flight_takeoff_rounded,
+                        title: 'Vacation',
+                        subtitle: 'Recommended: ${_formatInrInt(40000)}',
+                        onTap: () => _applySuggestion('Vacation', 40000),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: [
+                    BoxShadow(
+                      color: NodalDashboardColors.mint.withValues(alpha: 0.42),
+                      blurRadius: 22,
+                      spreadRadius: 0.8,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: _createGoal,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: NodalDashboardColors.mint,
+                      foregroundColor: const Color(0xFF0A0E17),
+                      minimumSize: const Size.fromHeight(56),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      elevation: 0,
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'Create Goal',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                            fontSize: 16,
+                          ),
+                        ),
+                        SizedBox(width: 8),
+                        Icon(Icons.rocket_launch_rounded, size: 20),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModalLabeledField extends StatelessWidget {
+  const _ModalLabeledField({
+    required this.label,
+    required this.hint,
+    required this.controller,
+  });
+
+  final String label;
+  final String hint;
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.55),
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.9,
+            fontSize: 11,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: controller,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            fontSize: 16,
+          ),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(
+              color: Colors.white.withValues(alpha: 0.35),
+            ),
+            filled: true,
+            fillColor: _kFieldBg,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: const BorderSide(color: Color(0xFF4FD1C5)),
+            ),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            isDense: true,
+          ),
+          cursorColor: NodalDashboardColors.mint,
+        ),
+      ],
+    );
+  }
+}
+
+class _AISuggestionTile extends StatelessWidget {
+  const _AISuggestionTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.2),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        splashColor: NodalDashboardColors.teal.withValues(alpha: 0.12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.06),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: NodalDashboardColors.mint, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.52),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                ),
+                child: Icon(Icons.add_rounded, color: Colors.white.withValues(alpha: 0.85), size: 18),
               ),
             ],
           ),

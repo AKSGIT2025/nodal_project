@@ -3,6 +3,7 @@ import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
+import '../providers/user_provider.dart';
 import '../routes/app_routes.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -157,7 +158,13 @@ class _LoginScreenState extends State<LoginScreen>
     // for UI functionality.
     context.read<AuthProvider>().login();
     if (!mounted) return;
-    Navigator.of(context).pushReplacementNamed(AppRoutes.main);
+    if (_mode == _AuthMode.signUp) {
+      context.read<UserProvider>().resetForSignupOnboarding();
+      Navigator.of(context).pushReplacementNamed(AppRoutes.onboarding);
+    } else {
+      context.read<UserProvider>().applyLegacyLoginSession();
+      Navigator.of(context).pushReplacementNamed(AppRoutes.main);
+    }
   }
 
   @override

@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/user_provider.dart';
+import '../services/coach_ai_service.dart';
+import '../widgets/app_shell_scope.dart';
 
 // --- Coach screen palette (mockup) -------------------------------------------------
 const Color _kBackground = Color(0xFF0A0E17);
@@ -25,31 +30,30 @@ class CoachScreen extends StatefulWidget {
 }
 
 class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin {
-  /// Demo seed: user + AI block. Append-only messages after this use [_appendController].
-  static const int _seedMessageCount = 2;
+  /// Messages present before user sends (used for entrance / append animation cutoffs).
+  int _seedMessageCount = 0;
 
   final TextEditingController _messageController = TextEditingController();
   final FocusNode _inputFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
+  final CoachAiService _coachAiService = CoachAiService();
 
   late final AnimationController _entranceController;
   late final AnimationController _appendController;
 
   // ==========================================
   // TODO: BACKEND - Hydrate from API / local persistence; keep in sync with streaming responses.
-  late final List<CoachChatMessage> _messages;
+  final List<CoachChatMessage> _messages = [];
 
   // ==========================================
   // TODO: BACKEND - Set true before awaiting LLM API; set false when streaming completes or on error.
   bool _isAiTyping = false; // ignore: prefer_final_fields
 
+  bool _didSeedMessages = false;
+
   @override
   void initState() {
     super.initState();
-    _messages = [
-      CoachUserMessage(id: 'm0', text: 'Can I afford this ₹2000 watch?'),
-      CoachAiRichMessage(id: 'm1'),
-    ];
     _entranceController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1000),
@@ -58,6 +62,29 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
       vsync: this,
       duration: const Duration(milliseconds: 420),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_didSeedMessages) return;
+    _didSeedMessages = true;
+    final signup = context.read<UserProvider>().signupSession;
+    if (signup) {
+      _messages.add(
+        const CoachAiTextMessage(
+          id: 'm_welcome',
+          text:
+              'Welcome to NODAL Coach. I see your setup budget and transactions — ask me anything about spending.',
+        ),
+      );
+    } else {
+      _messages.addAll([
+        const CoachUserMessage(id: 'm0', text: 'Can I afford this ₹2000 watch?'),
+        const CoachAiRichMessage(id: 'm1'),
+      ]);
+    }
+    _seedMessageCount = _messages.length;
   }
 
   @override
@@ -81,27 +108,64 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
     });
   }
 
-  void _sendMessage() {
+  Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
-    // ==========================================
-    // TODO: BACKEND - Serialize user message, call AI chat endpoint, handle SSE/streaming response & parse structured cards.
+    final user = context.read<UserProvider>();
     setState(() {
       _messages.add(CoachUserMessage(id: 'u_${DateTime.now().millisecondsSinceEpoch}', text: text));
       _messageController.clear();
+      _isAiTyping = true;
     });
 
-    // ==========================================
-    // TODO: BACKEND - Toggle typing / loading while waiting for the model (pair with `_isAiTyping` lifecycle above).
-    // _isAiTyping = true; before request; _isAiTyping = false in try/finally after stream ends.
+    _scrollToBottom();
+    _appendController.forward(from: 0);
 
+    // ==========================================
+    // TODO: BACKEND - SSE/streaming: append tokens; parse structured cards from payload.
+    // ==========================================
+    final reply = await _coachAiService.getAIResponse(
+      userMessage: text,
+      remainingBudget: user.remainingSpend,
+      lastThreeTransactions: user.lastThreeTransactions,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _isAiTyping = false;
+      _messages.add(
+        CoachAiTextMessage(
+          id: 'ai_${DateTime.now().millisecondsSinceEpoch}',
+          text: reply,
+        ),
+      );
+    });
+    _scrollToBottom();
+    _appendController.forward(from: 0);
+  }
+
+  void _injectBudgetWarningIfAny() {
+    if (!mounted) return;
+    final w = context.read<UserProvider>().consumeCoachBudgetWarning();
+    if (w == null) return;
+    setState(() {
+      _messages.add(
+        CoachAiTextMessage(
+          id: 'bw_${DateTime.now().millisecondsSinceEpoch}',
+          text: w,
+        ),
+      );
+    });
     _scrollToBottom();
     _appendController.forward(from: 0);
   }
 
   @override
   Widget build(BuildContext context) {
+    context.watch<UserProvider>();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _injectBudgetWarningIfAny());
+
     final textTheme = Theme.of(context).textTheme;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
@@ -116,7 +180,7 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
         scrolledUnderElevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.menu_rounded, color: Colors.white),
-          onPressed: () {},
+          onPressed: () => AppShellScope.of(context).openDrawer(),
         ),
         centerTitle: true,
         title: Text(
@@ -328,6 +392,68 @@ class _CoachScreenState extends State<CoachScreen> with TickerProviderStateMixin
             ],
           ),
         ),
+      CoachAiTextMessage(:final text) => Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: const BoxDecoration(
+                      color: _kMint,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.hub_outlined, color: Colors.black, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    'NODAL AI',
+                    style: textTheme.titleSmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                          fontSize: 13,
+                          fontFamily: 'Roboto',
+                        ) ??
+                        const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                          fontSize: 13,
+                          fontFamily: 'Roboto',
+                        ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: _kCardBody,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  text,
+                  style: textTheme.bodyLarge?.copyWith(
+                        color: Colors.white,
+                        height: 1.35,
+                        fontFamily: 'Roboto',
+                      ) ??
+                      const TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        height: 1.35,
+                        fontFamily: 'Roboto',
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
     };
   }
 }
@@ -346,6 +472,11 @@ final class CoachUserMessage extends CoachChatMessage {
 
 final class CoachAiRichMessage extends CoachChatMessage {
   const CoachAiRichMessage({required super.id});
+}
+
+final class CoachAiTextMessage extends CoachChatMessage {
+  const CoachAiTextMessage({required super.id, required this.text});
+  final String text;
 }
 
 // --- List row entrance animation --------------------------------------------------

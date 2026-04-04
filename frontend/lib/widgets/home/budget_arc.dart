@@ -4,18 +4,36 @@ import 'package:flutter/material.dart';
 
 import '../../theme/nodal_dashboard_colors.dart';
 
-/// Full 360° budget ring (donut) with animated mint stroke (TweenAnimationBuilder).
+/// Full 360° budget ring — [remainingFraction] is share of total budget left (1.0 = 100%).
 class BudgetArcCard extends StatelessWidget {
   const BudgetArcCard({
     super.key,
     required this.textTheme,
     required this.amountPulse,
+    required this.totalBudgetMonthly,
+    required this.remainingAmount,
+    required this.remainingFraction,
+    this.budgetDepleted = false,
   });
 
   final TextTheme textTheme;
   final Animation<double> amountPulse;
 
+  /// Income − savings goal (total spend pool).
+  final double totalBudgetMonthly;
+
+  /// What is left after expenses (≥ 0).
+  final double remainingAmount;
+
+  /// 0…1, typically [remainingAmount] / [totalBudgetMonthly].
+  final double remainingFraction;
+
+  /// When true, ring and amounts use alert red (budget exhausted).
+  final bool budgetDepleted;
+
   static const double _ringSize = 180;
+  static const Color _alertRed = Color(0xFFE85D5D);
+  static const Color _alertRedLight = Color(0xFFFF8A8A);
 
   @override
   Widget build(BuildContext context) {
@@ -32,11 +50,20 @@ class BudgetArcCard extends StatelessWidget {
           letterSpacing: 1.0,
         );
 
-    return Container(
+    final ringColor = budgetDepleted ? _alertRed : NodalDashboardColors.mint;
+    final centerColor = budgetDepleted ? _alertRedLight : NodalDashboardColors.teal;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
         color: NodalDashboardColors.card,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: budgetDepleted ? _alertRed.withValues(alpha: 0.45) : Colors.transparent,
+          width: budgetDepleted ? 1.5 : 0,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.35),
@@ -49,69 +76,85 @@ class BudgetArcCard extends StatelessWidget {
         child: SizedBox(
           width: _ringSize,
           height: _ringSize,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween<double>(begin: 0, end: NodalDashboardColors.budgetArcTargetFraction),
-            duration: const Duration(milliseconds: 1500),
-            curve: Curves.easeOutCubic,
-            builder: (context, progress, _) {
-              return Stack(
-                alignment: Alignment.center,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: FullCircleProgressPainter(
+                    progress: remainingFraction.clamp(0.0, 1.0),
+                    trackColor: NodalDashboardColors.track,
+                    progressColor: ringColor,
+                    strokeWidth: 12,
+                  ),
+                ),
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Positioned.fill(
-                    child: CustomPaint(
-                      painter: FullCircleProgressPainter(
-                        progress: progress.clamp(0.0, 1.0),
-                        trackColor: NodalDashboardColors.track,
-                        progressColor: NodalDashboardColors.mint,
-                        strokeWidth: 12,
-                      ),
+                  Text('REMAINING', style: labelStyle),
+                  const SizedBox(height: 6),
+                  ScaleTransition(
+                    scale: amountPulse,
+                    child: Text(
+                      '₹${_formatBudgetInr(remainingAmount)}',
+                      style: textTheme.headlineSmall?.copyWith(
+                            color: centerColor,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 28,
+                          ) ??
+                          TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w800,
+                            color: centerColor,
+                          ),
                     ),
                   ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('REMAINING', style: labelStyle),
-                      const SizedBox(height: 6),
-                      ScaleTransition(
-                        scale: amountPulse,
-                        child: Text(
-                          '₹1,500',
-                          style: textTheme.headlineSmall?.copyWith(
-                                color: NodalDashboardColors.teal,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 28,
-                              ) ??
-                              const TextStyle(
-                                fontSize: 28,
-                                fontWeight: FontWeight.w800,
-                                color: NodalDashboardColors.teal,
-                              ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'BUDGET: ${_formatBudgetLabel(totalBudgetMonthly)}',
+                    style: textTheme.labelSmall?.copyWith(
+                          color: NodalDashboardColors.labelGray,
+                          letterSpacing: 0.4,
+                          fontSize: 11,
+                        ) ??
+                        TextStyle(
+                          fontSize: 11,
+                          color: NodalDashboardColors.labelGray,
+                          letterSpacing: 0.4,
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'BUDGET: ₹6K',
-                        style: textTheme.labelSmall?.copyWith(
-                              color: NodalDashboardColors.labelGray,
-                              letterSpacing: 0.4,
-                              fontSize: 11,
-                            ) ??
-                            TextStyle(
-                              fontSize: 11,
-                              color: NodalDashboardColors.labelGray,
-                              letterSpacing: 0.4,
-                            ),
-                      ),
-                    ],
                   ),
                 ],
-              );
-            },
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+String _formatBudgetInr(double v) {
+  final n = v.round();
+  final s = n.toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    final fromEnd = s.length - i;
+    if (i > 0 && fromEnd % 3 == 0) buf.write(',');
+    buf.write(s[i]);
+  }
+  return buf.toString();
+}
+
+String _formatBudgetLabel(double v) {
+  final n = v.round();
+  if (n >= 100000) return '₹${(n / 100000).toStringAsFixed(n % 100000 == 0 ? 0 : 1)}L';
+  if (n >= 1000) {
+    final k = n / 1000;
+    final kStr = k == k.roundToDouble() ? k.toInt().toString() : k.toStringAsFixed(1);
+    return '₹${kStr}K';
+  }
+  return '₹$n';
 }
 
 /// Full circle track and clockwise progress from 12 o'clock (-pi/2).

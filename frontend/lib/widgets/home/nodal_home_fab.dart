@@ -6,7 +6,9 @@ import '../../theme/nodal_dashboard_colors.dart';
 
 /// Mint [FloatingActionButton] with a slow, subtle pulsing shadow (loops).
 class NodalHomeFab extends StatefulWidget {
-  const NodalHomeFab({super.key});
+  const NodalHomeFab({super.key, required this.onPressed});
+
+  final VoidCallback onPressed;
 
   @override
   State<NodalHomeFab> createState() => _NodalHomeFabState();
@@ -56,7 +58,7 @@ class _NodalHomeFabState extends State<NodalHomeFab>
         );
       },
       child: FloatingActionButton(
-        onPressed: () {},
+        onPressed: widget.onPressed,
         elevation: 4,
         focusElevation: 6,
         hoverElevation: 8,

@@ -10,7 +10,4 @@ abstract final class NodalDashboardColors {
 
   /// Labels / secondary text — matches [Colors.grey] shade 400.
   static final Color labelGray = Colors.grey[400]!;
-
-  /// Budget arc animates to this fraction (25%) over 1.5s on load.
-  static const double budgetArcTargetFraction = 0.25;
 }
