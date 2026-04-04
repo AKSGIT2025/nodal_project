@@ -13,10 +13,7 @@ class CoachAiService {
   final http.Client _client;
 
   /// Override via `--dart-define=NODAL_COACH_URL=https://your.api/chat`
-  static const String _url = String.fromEnvironment(
-    'NODAL_COACH_URL',
-    defaultValue: 'https://httpbin.org/post',
-  );
+static const String _url = "http://10.196.211.173:3000/api/chat";
 
   /// Sends [userMessage] with budget + last 3 transactions in the JSON body.
   Future<CoachAiResponse> getAIResponse({

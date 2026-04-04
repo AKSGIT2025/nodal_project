@@ -9,7 +9,7 @@ import '../theme/nodal_dashboard_colors.dart';
 import '../widgets/app_shell_scope.dart';
 import '../widgets/home/activity_tile.dart';
 import '../widgets/home/budget_arc.dart';
-import '../widgets/home/split_bill_card.dart';
+
 
 Future<void> showAddTransactionModal(
   BuildContext context, {
@@ -170,12 +170,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-            sliver: SliverToBoxAdapter(
-              child: _SplitBillBlock(textTheme: textTheme),
-            ),
-          ),
+          
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
             sliver: SliverToBoxAdapter(
@@ -571,37 +566,6 @@ class _WeeklyInsightPanelState extends State<_WeeklyInsightPanel> {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SplitBillBlock extends StatelessWidget {
-  const _SplitBillBlock({required this.textTheme});
-
-  final TextTheme textTheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'Split Bill',
-          style: textTheme.titleLarge?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                fontSize: 22,
-              ) ??
-              const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                fontSize: 22,
-              ),
-        ),
-        const SizedBox(height: 12),
-        const SplitBillCard(),
-      ],
     );
   }
 }
